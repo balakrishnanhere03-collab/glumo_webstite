@@ -1,0 +1,157 @@
+rules_version = '2';
+
+// Glumo studio board: who may read and change what.
+// Replace the address in isAdmin() with the admin's address, in small letters.
+
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isAdmin() {
+      return signedIn() && request.auth.token.email.lower() == 'balakrishnan.here03@gmail.com';
+    }
+    function me() {
+      return get(/databases/$(db)/documents/members/$(request.auth.uid)).data;
+    }
+    function canRead() {
+      return isAdmin() || (signedIn() && me().mode in ['edit', 'view']);
+    }
+    function canEdit() {
+      return signedIn() && me().mode == 'edit';
+    }
+    function canEditBoard() {
+      return isAdmin() || (canEdit() && me().board == true);
+    }
+    function safeId(id) {
+      return id.matches('^[A-Za-z0-9_]+$');
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ---------- people ----------
+
+    function validName(uid) {
+      let n = request.resource.data.name;
+      return n is string && n.matches('^[^/_.][^/]{0,29}$')
+        && getAfter(/databases/$(db)/documents/names/$(n.lower())).data.uid == uid;
+    }
+    function validPhoto() {
+      let p = request.resource.data.pic;
+      return p is string && p.size() < 80000 && (p == '' || p.matches('^data:image/[a-z]+;base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    // The admin's app moves tasks from an old name to the new one. So an approved
+    // person may add only the name they have right now, never a colleague's.
+    function validOldNames() {
+      let had = resource.data.get('oldNames', []);
+      let has = request.resource.data.get('oldNames', []);
+      return has == had
+        || (resource.data.mode in ['edit', 'view'] && has is list && has.size() <= 5
+            && has.toSet().difference(had.toSet()).difference([resource.data.name].toSet()).size() == 0);
+    }
+
+    match /members/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || canRead());
+      allow list: if canRead();
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'pic', 'role', 'mode', 'add', 'board'])
+        && validName(uid) && validPhoto()
+        && ((request.resource.data.role == 'member' && request.resource.data.mode == 'pending'
+              && request.resource.data.add == true && request.resource.data.board == true)
+            || (isAdmin() && request.resource.data.role == 'admin' && request.resource.data.mode == 'edit'));
+      // People change only their own name and photo, or ask to come back.
+      allow update: if signedIn() && request.auth.uid == uid
+        && changed().hasOnly(['name', 'pic', 'oldNames', 'rejoinReq'])
+        && validName(uid) && validPhoto() && validOldNames();
+      // The admin approves, limits or removes people, and may turn their own profile into the admin profile.
+      allow update: if isAdmin()
+        && (changed().hasOnly(['mode', 'add', 'board', 'oldNames', 'rejoinReq', 'rejoinDismissed'])
+            || (request.auth.uid == uid && changed().hasOnly(['role', 'mode']) && request.resource.data.role == 'admin'));
+      allow delete: if isAdmin() && request.auth.uid != uid;
+    }
+
+    // One entry per name, so nobody can take a colleague's name and tasks.
+    match /names/{name} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(db)/documents/members/$(request.auth.uid)).data.name.lower() == name;
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    match /emails/{uid} {
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email'])
+        && request.resource.data.email == request.auth.token.email;
+      allow delete: if isAdmin();
+    }
+
+    match /presence/{uid} {
+      allow read: if canRead();
+      allow create, update: if canRead() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'tab', 'selId', 'sel', 'bw', 'at'])
+        && request.resource.data.name == me().name;
+      allow delete: if isAdmin();
+    }
+
+    // Personal notes: not even the admin can read somebody else's.
+    match /private/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // ---------- the board ----------
+
+    function closed(s) {
+      return s in ['Done', 'Blocked'];
+    }
+    // Members never finish, block or schedule work themselves.
+    function memberMayCreate() {
+      let d = request.resource.data;
+      return d.get('due', '') == '' && !closed(d.get('status', ''))
+        && !d.keys().hasAny(['lock', 'revFeedback', 'revHistory']);
+    }
+    function memberMayUpdate() {
+      let was = resource.data.get('status', '');
+      let now = request.resource.data.get('status', '');
+      return resource.data.get('lock', false) != true
+        && !changed().hasAny(['due', 'lock', 'revFeedback', 'revHistory'])
+        && (was == now
+            || (!closed(was) && !closed(now))
+            || (was == 'Blocked' && now == 'Review'));
+    }
+
+    match /nodes/{id} {
+      allow read: if canRead();
+      allow create: if safeId(id) && (isAdmin() || (canEdit() && me().add == true && memberMayCreate()));
+      allow update: if isAdmin() || (canEdit() && memberMayUpdate());
+      // Members only mark a node as deleted. The admin's app then moves it to Trash.
+      allow delete: if isAdmin();
+    }
+
+    match /meta/{id} {
+      allow read: if canRead();
+      allow create: if safeId(id) && (isAdmin() || (canEdit() && memberMayCreate()));
+      allow update: if isAdmin() || (canEdit() && memberMayUpdate());
+      allow delete: if isAdmin() || canEdit();
+    }
+
+    match /refs/{id}   { allow read: if canRead(); allow write: if safeId(id) && canEditBoard(); }
+    match /notes/{id}  { allow read: if canRead(); allow write: if safeId(id) && canEditBoard(); }
+    match /arrows/{id} { allow read: if canRead(); allow write: if canEditBoard(); }
+    match /off/{id}    { allow read: if canRead(); allow write: if canEditBoard(); }
+    match /tf/{id}     { allow read: if canRead(); allow write: if canEditBoard(); }
+
+    match /config/{id} { allow read: if canRead(); allow write: if isAdmin(); }
+    match /reqs/{id}   { allow read: if canRead(); allow write: if isAdmin(); }
+
+    match /trash/{id}   { allow read, write: if isAdmin(); }
+    match /reviews/{id} { allow read, write: if isAdmin(); }
+
+    // Everything not listed above is refused.
+  }
+}

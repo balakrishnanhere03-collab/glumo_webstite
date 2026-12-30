@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en" data-th="grey"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Glumo studio board</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Exo+2:ital,wght@1,400&family=Rajdhani:wght@500;700&family=Space+Grotesk:wght@400;600&display=swap">
+<link rel="stylesheet" href="app.css">
+</head><body class="entry">
+<main id="entry"><div class="ent"><h1>GLUMO</h1><p role="status">Opening the board…</p></div></main>
+<header><b class="logo">GLUMO</b>
+<details><summary>File</summary><div><button id="imp" class="adm">Import file</button><button id="xj">Export all</button><button id="xc">Export table</button><button id="bk" class="adm">Backup as text</button><button id="cleanimg" class="adm">Clean up unused images</button><button data-pf="out">Sign out</button></div></details>
+<details><summary>Edit</summary><div><button data-x="undo">Undo (Ctrl+Z)</button><button data-x="redo">Redo (Ctrl+Y)</button></div></details>
+<details><summary>View</summary><div><button data-x="filters">Show or hide filters</button><button data-x="home">Recentre</button><button data-th="grey">Theme: Graphite grey</button><button data-th="blue">Theme: Midnight blue</button><button data-th="warm">Theme: Warm charcoal</button><button data-th="light">Theme: Light grey</button></div></details>
+<span class="sp"></span><input id="q" placeholder="Search nodes" aria-label="Search nodes"><button data-x="filters" id="fbtn">Filters</button><button id="add">New node</button><input type="file" id="jf" accept=".json" hidden></header>
+<nav id="tabs"></nav>
+<div id="bp" class="bar" hidden><textarea id="ta" rows="3" style="width:100%" aria-label="Backup text"></textarea><button id="rs">Restore from this text</button><span>Covers nodes and tags, not images.</span></div>
+<div id="main"><aside id="side"></aside><div id="mid"><div id="tool" class="bar"></div><div id="view"></div></div><aside id="ed" hidden></aside></div>
+<div id="lb" hidden><img id="lbi" alt="Enlarged reference"><div id="lbf"></div><div><button data-x="lbclose">Close</button> <button data-x="split">Make its own node</button> <button data-x="lbdel">Remove image</button></div></div>
+<footer><span id="count"></span><span id="msg" role="status"></span><span class="sp"></span><small id="drive" role="status"></small><small id="sync" role="status"></small></footer>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<script src="config.js"></script>
+<script type="module" src="cloud.js"></script>
+</body></html>
